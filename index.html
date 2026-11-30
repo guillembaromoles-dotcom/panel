@@ -164,16 +164,25 @@ const TEXTO = { aprobado: "Aprobado", cambios: "Cambios pedidos", descartado: "D
 
 // ---------------------------------------------------------------- GitHub
 async function github(ruta, { metodo = "GET", cuerpo, crudo = false } = {}) {
-  const r = await fetch(`${API}/repos/${repo}/${ruta}`, {
-    method: metodo,
-    headers: {
-      Authorization: `Bearer ${llave}`,
-      Accept: crudo ? "application/vnd.github.raw+json" : "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
-    cache: "no-store",
-  });
+  let r;
+  try {
+    // sin barra final ni cabeceras de más: GitHub rechaza desde el navegador lo que no espera
+    r = await fetch(`${API}/repos/${repo}${ruta ? `/${ruta}` : ""}`, {
+      method: metodo,
+      headers: {
+        Authorization: `Bearer ${llave}`,
+        Accept: crudo ? "application/vnd.github.raw+json" : "application/vnd.github+json",
+      },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+      cache: "no-store",
+    });
+  } catch (e) {
+    // el navegador no ha llegado a recibir respuesta (sin conexión, o la llave lleva algún carácter raro)
+    const error = new Error(`No he podido conectar con GitHub al pedir «${ruta.split("?")[0] || "el repositorio"}». ` +
+      "Comprueba la conexión; si sigue igual, pulsa «Olvidar la llave» y pégala de nuevo.");
+    error.estado = 0;
+    throw error;
+  }
   if (r.status === 404) return null;
   if (!r.ok) {
     const error = new Error(r.status === 401 ? "La llave no vale o ha caducado."
@@ -442,7 +451,7 @@ function iniciar() {
   $("form-acceso").onsubmit = (ev) => {
     ev.preventDefault();
     repo = $("repo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
-    llave = $("llave").value.trim();
+    llave = $("llave").value.replace(/[^\x21-\x7E]/g, "");     // fuera espacios, saltos y caracteres invisibles al pegar
     guardado.poner("panel.repo", repo);
     guardado.poner("panel.llave", llave);
     $("error-acceso").classList.add("oculto");
