@@ -432,9 +432,13 @@ async function entrar() {
 }
 function iniciar() {
   // enlace de configuración: …/#repo=usuario/repositorio (lo que va tras # no sale del móvil)
-  const m = /repo=([\w.-]+\/[\w.-]+)/.exec(location.hash);
-  if (m && !repo) repo = m[1];
+  const delEnlace = () => {
+    const m = /repo=([\w.-]+\/[\w.-]+)/.exec(location.hash);
+    if (m && !$("repo").value) $("repo").value = m[1];
+  };
   $("repo").value = repo;
+  delEnlace();
+  window.addEventListener("hashchange", delEnlace);   // si la página ya estaba abierta, el enlace no la recarga
   $("form-acceso").onsubmit = (ev) => {
     ev.preventDefault();
     repo = $("repo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
