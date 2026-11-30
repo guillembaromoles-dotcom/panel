@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#FBF3E4">
+<title>Panel de vídeos</title>
+<!--
+  Panel de aprobación de vídeos (pensado para el móvil).
+
+  Esta página NO contiene vídeos, datos ni claves: es un cascarón. Al abrirla pide una vez el
+  repositorio y una «llave» personal de GitHub (token de acceso detallado, solo para ese
+  repositorio, con permiso de Contenidos: lectura y escritura). La llave se guarda solo en este
+  navegador. Con ella, la página habla directamente con GitHub:
+    - lee los vídeos de la rama `videos` y el calendario de `calendario/`,
+    - guarda cada decisión en `decisiones/<semana>.json` de la rama principal.
+  Quien abra la página sin la llave no ve nada. Aquí no se publica nada en redes.
+-->
+<style>
+  :root {
+    --crema: #FBF3E4; --crema-oscuro: #F6E5CC; --tinta: #2B1F18; --suave: #806C5C; --blanco: #fff;
+    --verde: #2E9E44; --verde-claro: #E3F5E6; --ambar: #E8890C; --ambar-claro: #FFF0D6;
+    --rojo: #D8432B; --rojo-claro: #FDE5E0; --azul: #2F7FD6; --riel: #F0E8DC;
+    --sombra: 0 6px 22px rgba(92, 60, 30, .14);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { background: var(--crema); }
+  body {
+    margin: 0; color: var(--tinta); background: linear-gradient(var(--crema), var(--crema-oscuro)) fixed;
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh;
+    padding: env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 40px);
+  }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 26px; font-weight: 800; margin: 20px 0 4px; letter-spacing: -.3px; }
+  h2 { font-size: 19px; font-weight: 800; margin: 0 0 4px; line-height: 1.25; overflow-wrap: anywhere; }
+  p { margin: 0 0 12px; }
+  .suave { color: var(--suave); }
+  .pequeno { font-size: 14px; }
+  .oculto { display: none !important; }
+  .tarjeta { background: var(--blanco); border-radius: 24px; box-shadow: var(--sombra); padding: 18px; margin: 16px 0; }
+  label { display: block; font-weight: 700; margin: 14px 0 6px; }
+  input, textarea {
+    width: 100%; font: inherit; color: inherit; background: var(--crema); border: 2px solid var(--riel);
+    border-radius: 14px; padding: 12px 14px;
+  }
+  input:focus, textarea:focus { outline: none; border-color: var(--azul); }
+  textarea { min-height: 96px; resize: vertical; }
+  button {
+    font: inherit; font-weight: 800; border: 0; border-radius: 16px; padding: 14px 16px; min-height: 52px;
+    cursor: pointer; color: var(--blanco); background: var(--tinta);
+  }
+  button:disabled { opacity: .5; }
+  button.plano { background: transparent; color: var(--suave); font-weight: 700; padding: 8px 4px; min-height: 44px; }
+  .fila { display: flex; gap: 8px; }
+  .fila > * { flex: 1; }
+  /* cabecera y selector de semana */
+  .cabecera { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .grupos { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 4px; scrollbar-width: none; }
+  .grupos::-webkit-scrollbar { display: none; }
+  .grupo {
+    flex: none; background: var(--blanco); color: var(--tinta); border: 2px solid var(--riel); padding: 8px 16px;
+    min-height: 44px; border-radius: 999px; font-weight: 700; white-space: nowrap;
+  }
+  .grupo[aria-pressed="true"] { background: var(--tinta); color: var(--blanco); border-color: var(--tinta); }
+  .resumen { font-weight: 700; margin: 10px 0 0; }
+  /* tarjeta de vídeo */
+  .cuando { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .dia { font-weight: 800; }
+  .chip { font-size: 13px; font-weight: 800; padding: 5px 12px; border-radius: 999px; white-space: nowrap;
+          background: var(--riel); color: var(--suave); }
+  .chip.aprobado { background: var(--verde-claro); color: var(--verde); }
+  .chip.cambios { background: var(--ambar-claro); color: #A35F00; }
+  .chip.descartado { background: var(--rojo-claro); color: var(--rojo); }
+  .pantalla {
+    position: relative; width: 100%; max-width: 300px; aspect-ratio: 9 / 16; margin: 12px auto; border-radius: 18px;
+    overflow: hidden; background: var(--riel) center / cover no-repeat; display: block; border: 0; padding: 0;
+  }
+  .pantalla video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .pantalla .ver {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; color: var(--blanco); font-weight: 800; background: rgba(43, 31, 24, .28);
+    text-shadow: 0 1px 6px rgba(0, 0, 0, .5);
+  }
+  .pantalla .ver::before {
+    content: ""; width: 74px; height: 74px; border-radius: 50%; background: rgba(255, 255, 255, .95)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z' fill='%232B1F18'/%3E%3C/svg%3E")
+      58% 50% / 40px no-repeat;
+  }
+  .nota-guardada { background: var(--crema); border-radius: 14px; padding: 10px 14px; margin: 10px 0 0; overflow-wrap: anywhere; }
+  .botones { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 14px; }
+  .botones button { padding: 12px 6px; font-size: 15px; }
+  .b-aprobar { background: var(--verde); }
+  .b-cambios { background: var(--ambar); }
+  .b-descartar { background: var(--rojo); }
+  .botones button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--blanco), 0 0 0 6px var(--tinta); }
+  details { margin-top: 10px; }
+  summary { font-weight: 700; color: var(--suave); cursor: pointer; padding: 6px 0; }
+  details ul { margin: 6px 0 0; padding-left: 20px; }
+  .hueco { text-align: center; color: var(--suave); box-shadow: none; border: 2px dashed #E2D4BF; background: transparent; }
+  .aviso { background: var(--rojo-claro); color: var(--rojo); border-radius: 14px; padding: 12px 14px; font-weight: 700; margin: 12px 0; }
+  .ok { background: var(--verde-claro); color: var(--verde); }
+  ol { padding-left: 22px; margin: 8px 0; }
+  li { margin: 6px 0; }
+  code { background: var(--crema); padding: 1px 6px; border-radius: 6px; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- 1. primera vez: pedir repositorio y llave -->
+  <section id="acceso" class="oculto">
+    <h1>Panel de vídeos</h1>
+    <p class="suave">Solo para el dueño del canal. Hace falta tu llave de GitHub.</p>
+    <div class="tarjeta">
+      <form id="form-acceso">
+        <label for="repo">Repositorio</label>
+        <input id="repo" placeholder="usuario/repositorio" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <label for="llave">Llave (token de GitHub)</label>
+        <input id="llave" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <p class="pequeno suave" style="margin-top:10px">Se guarda solo en este móvil. Debe ser un token «detallado» que
+          únicamente tenga acceso a ese repositorio, con permiso de <b>Contenidos: lectura y escritura</b>.</p>
+        <div id="error-acceso" class="aviso oculto"></div>
+        <button type="submit" style="width:100%">Entrar</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 2. el panel -->
+  <section id="panel" class="oculto">
+    <div class="cabecera">
+      <h1>Vídeos de la semana</h1>
+      <button class="plano" id="recargar" aria-label="Recargar">Recargar</button>
+    </div>
+    <div class="grupos" id="grupos"></div>
+    <p class="resumen" id="resumen"></p>
+    <div id="mensaje" class="aviso oculto"></div>
+    <div id="lista"></div>
+    <p class="pequeno suave" style="text-align:center;margin-top:28px">
+      Nada se publica sin tu aprobación.<br>
+      <button class="plano" id="salir">Olvidar la llave en este móvil</button>
+    </p>
+  </section>
+
+</main>
+<script>
+"use strict";
+// ---------------------------------------------------------------- estado
+const API = "https://api.github.com";
+const guardado = {
+  leer(clave) { try { return localStorage.getItem(clave) || ""; } catch { return ""; } },
+  poner(clave, valor) { try { localStorage.setItem(clave, valor); } catch { /* modo privado: no se recuerda */ } },
+  quitar(clave) { try { localStorage.removeItem(clave); } catch { /* nada */ } },
+};
+let repo = guardado.leer("panel.repo");
+let llave = guardado.leer("panel.llave");
+let indice = { grupos: {} };       // lo que hay en la rama `videos`
+let calendarios = {};              // semana -> calendario
+let decisiones = {};               // grupo -> {videos: {nombre: {decision, nota, fecha}}}
+let grupoActual = "";
+const $ = (id) => document.getElementById(id);
+const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const TEXTO = { aprobado: "Aprobado", cambios: "Cambios pedidos", descartado: "Descartado" };
+
+// ---------------------------------------------------------------- GitHub
+async function github(ruta, { metodo = "GET", cuerpo, crudo = false } = {}) {
+  const r = await fetch(`${API}/repos/${repo}/${ruta}`, {
+    method: metodo,
+    headers: {
+      Authorization: `Bearer ${llave}`,
+      Accept: crudo ? "application/vnd.github.raw+json" : "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+    cache: "no-store",
+  });
+  if (r.status === 404) return null;
+  if (!r.ok) {
+    const error = new Error(r.status === 401 ? "La llave no vale o ha caducado."
+      : r.status === 403 ? "La llave no tiene permiso para esto (necesita Contenidos: lectura y escritura)."
+      : r.status === 409 ? "conflicto" : `GitHub ha respondido con un error (${r.status}).`);
+    error.estado = r.status;
+    throw error;
+  }
+  return r;
+}
+const aBase64 = (texto) => btoa(String.fromCharCode(...new TextEncoder().encode(texto)));
+const deBase64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
+
+async function leerJson(ruta, rama) {      // sin rama = la principal
+  const r = await github(`contents/${ruta}${rama ? `?ref=${rama}` : ""}`, { crudo: true });
+  return r ? r.json() : null;
+}
+async function leerBlob(ruta, tipo) {
+  const r = await github(`contents/${ruta}?ref=videos`, { crudo: true });
+  if (!r) return null;
+  return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: tipo }));
+}
+
+async function cargarTodo() {
+  mensaje("");
+  $("lista").innerHTML = '<p class="suave" style="text-align:center;margin-top:30px">Cargando…</p>';
+  const info = await github("");                       // comprueba repositorio y llave
+  if (!info) throw new Error("No encuentro ese repositorio con esta llave. Revisa el nombre (usuario/repositorio) y que la llave tenga acceso a él.");
+  indice = (await leerJson("indice.json", "videos")) || { grupos: {} };
+  calendarios = {};
+  const lista = await github("contents/calendario");
+  if (lista) {
+    for (const f of await lista.json()) {
+      const m = /^(\d{4}-S\d{2})\.json$/.exec(f.name);
+      if (m) calendarios[m[1]] = await leerJson(`calendario/${f.name}`);
+    }
+  }
+  decisiones = {};
+  const grupos = nombresDeGrupos();
+  await Promise.all(grupos.map(async (g) => { decisiones[g] = (await leerJson(`decisiones/${g}.json`)) || { videos: {} }; }));
+  if (!grupos.includes(grupoActual)) grupoActual = grupoInicial(grupos);
+  pintar();
+}
+
+function nombresDeGrupos() {
+  const semanas = [...new Set([...Object.keys(calendarios), ...Object.keys(indice.grupos).filter((g) => g !== "pruebas")])].sort();
+  return indice.grupos.pruebas && Object.keys(indice.grupos.pruebas).length ? [...semanas, "pruebas"] : semanas;
+}
+function grupoInicial(grupos) {
+  // la primera semana que aún tenga algo por decidir; si no, la última
+  const semanas = grupos.filter((g) => g !== "pruebas");
+  return semanas.find((g) => videosDe(g).some((v) => v.nombre && v.listo && !decisionDe(g, v.nombre))) || semanas.at(-1) || grupos[0] || "";
+}
+
+// lista de tarjetas de un grupo: los 7 días de la semana (con huecos) o las pruebas
+function videosDe(grupo) {
+  const hechos = indice.grupos[grupo] || {};
+  if (grupo === "pruebas" || !calendarios[grupo]) {
+    return Object.entries(hechos).sort((a, b) => b[1].generado.localeCompare(a[1].generado))
+      .map(([nombre, v]) => ({ nombre, listo: true, titulo: v.titulo, gancho: v.gancho, avisos: v.avisos || [], cuando: "Prueba", miniatura: v.miniatura }));
+  }
+  return calendarios[grupo].dias.map((d) => {
+    const fecha = new Date(d.fecha + "T12:00:00");
+    const cuando = `${DIAS[fecha.getDay()]} ${fecha.getDate()}/${fecha.getMonth() + 1} · ${d.hora}`;
+    const v = d.video ? hechos[d.video] : null;
+    return { nombre: d.video || "", listo: !!v, titulo: d.titulo || (v && v.titulo) || "", gancho: d.gancho || "", duracion: d.duracion,
+             avisos: (v && v.avisos) || [], cuando, estado: d.estado, miniatura: v && v.miniatura };
+  });
+}
+const decisionDe = (grupo, nombre) => (decisiones[grupo] && decisiones[grupo].videos && decisiones[grupo].videos[nombre]) || null;
+
+// ---------------------------------------------------------------- guardar una decisión
+async function guardarDecision(grupo, nombre, decision, nota) {
+  const ruta = `contents/decisiones/${grupo}.json`;
+  for (let intento = 0; intento < 3; intento++) {
+    const r = await github(ruta);
+    const actual = r ? await r.json() : null;
+    const datos = actual ? JSON.parse(deBase64(actual.content)) : { semana: grupo, videos: {} };
+    datos.videos = datos.videos || {};
+    if (decision) datos.videos[nombre] = { decision, nota: nota || "", fecha: new Date().toISOString().replace(/\.\d+Z$/, "Z") };
+    else delete datos.videos[nombre];
+    try {
+      await github(ruta, { metodo: "PUT", cuerpo: {
+        message: decision ? `Panel: ${nombre} → ${decision}` : `Panel: ${nombre} vuelve a pendiente`,
+        content: aBase64(JSON.stringify(datos, null, 2) + "\n"), sha: actual ? actual.sha : undefined } });
+      decisiones[grupo] = datos;
+      return;
+    } catch (e) {
+      if (e.estado !== 409 && e.estado !== 422) throw e;        // otro guardado a la vez: se reintenta
+    }
+  }
+  throw new Error("No se ha podido guardar. Inténtalo otra vez.");
+}
+
+// ---------------------------------------------------------------- pintar
+function mensaje(texto, bien = false) {
+  $("mensaje").textContent = texto;
+  $("mensaje").className = texto ? `aviso${bien ? " ok" : ""}` : "aviso oculto";
+}
+function elemento(etiqueta, clase, texto) {
+  const e = document.createElement(etiqueta);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;      // siempre como texto: nada de lo leído se interpreta como HTML
+  return e;
+}
+function nombreGrupo(g) {
+  if (g === "pruebas") return "Pruebas";
+  const c = calendarios[g];
+  if (!c) return g;
+  const a = new Date(c.desde + "T12:00:00"), b = new Date(c.hasta + "T12:00:00");
+  return `${a.getDate()}/${a.getMonth() + 1} – ${b.getDate()}/${b.getMonth() + 1}`;
+}
+
+function pintar() {
+  const grupos = nombresDeGrupos();
+  const barra = $("grupos");
+  barra.replaceChildren(...grupos.map((g) => {
+    const b = elemento("button", "grupo", nombreGrupo(g));
+    b.setAttribute("aria-pressed", String(g === grupoActual));
+    b.onclick = () => { grupoActual = g; pintar(); };
+    return b;
+  }));
+  const lista = $("lista");
+  if (!grupos.length) {
+    $("resumen").textContent = "";
+    lista.replaceChildren(elemento("div", "tarjeta hueco", "Todavía no hay vídeos. Aparecerán aquí cuando lleguen los guiones de la semana."));
+    return;
+  }
+  const videos = videosDe(grupoActual);
+  const cuenta = { aprobado: 0, cambios: 0, descartado: 0, pendiente: 0 };
+  videos.filter((v) => v.listo).forEach((v) => { const d = decisionDe(grupoActual, v.nombre); cuenta[d ? d.decision : "pendiente"]++; });
+  $("resumen").textContent = [`${cuenta.pendiente} por decidir`, `${cuenta.aprobado} aprobados`, cuenta.cambios && `${cuenta.cambios} con cambios`,
+    cuenta.descartado && `${cuenta.descartado} descartados`].filter(Boolean).join(" · ");
+  lista.replaceChildren(...videos.map((v) => tarjeta(grupoActual, v)));
+}
+
+function tarjeta(grupo, v) {
+  if (!v.listo) {
+    const hueco = elemento("div", "tarjeta hueco");
+    hueco.append(elemento("div", "dia", v.cuando), elemento("div", "", v.nombre ? (v.estado === "guion con errores" ? "El guion tiene errores" : "Vídeo en preparación…") : "Falta el guion de este día"));
+    if (v.titulo) hueco.append(elemento("div", "pequeno", v.titulo));
+    return hueco;
+  }
+  const d = decisionDe(grupo, v.nombre);
+  const t = elemento("article", "tarjeta");
+  const cuando = elemento("div", "cuando");
+  cuando.append(elemento("span", "dia", v.cuando), elemento("span", `chip ${d ? d.decision : ""}`, d ? TEXTO[d.decision] : "Por decidir"));
+  t.append(cuando, elemento("h2", "", v.titulo));
+  if (v.gancho) t.append(elemento("p", "suave pequeno", `Gancho: ${v.gancho}${v.duracion ? ` · ${v.duracion} s` : ""}`));
+
+  // vídeo: primero la miniatura; al tocar se descarga y se reproduce
+  const pantalla = elemento("button", "pantalla");
+  pantalla.setAttribute("aria-label", `Ver el vídeo: ${v.titulo}`);
+  const ver = elemento("span", "ver", "Ver vídeo");
+  pantalla.append(ver);
+  const base = `${grupo}/${v.nombre}`;
+  if (v.miniatura) leerBlob(`${base}/miniatura.jpg`, "image/jpeg").then((url) => { if (url) pantalla.style.backgroundImage = `url(${url})`; }).catch(() => {});
+  pantalla.onclick = async () => {
+    if (pantalla.querySelector("video")) return;
+    ver.textContent = "Descargando…";
+    try {
+      const url = await leerBlob(`${base}/video.mp4`, "video/mp4");
+      if (!url) throw new Error("No encuentro el vídeo.");
+      const video = elemento("video");
+      video.src = url; video.controls = true; video.playsInline = true; video.autoplay = true;
+      pantalla.replaceChildren(video);
+    } catch (e) { ver.textContent = e.message; }
+  };
+  t.append(pantalla);
+
+  if (v.avisos.length) {
+    const det = elemento("details");
+    det.append(elemento("summary", "", `${v.avisos.length} aviso${v.avisos.length > 1 ? "s" : ""} de la fábrica`));
+    const ul = elemento("ul", "pequeno");
+    v.avisos.forEach((a) => ul.append(elemento("li", "", a)));
+    det.append(ul);
+    t.append(det);
+  }
+  if (d && d.nota) t.append(elemento("div", "nota-guardada pequeno", `Tu nota: ${d.nota}`));
+
+  // botones
+  const botones = elemento("div", "botones");
+  const caja = elemento("div", "oculto");
+  const defs = [["aprobado", "Aprobar", "b-aprobar"], ["cambios", "Pedir cambios", "b-cambios"], ["descartado", "Descartar", "b-descartar"]];
+  const guardar = async (decision, nota) => {
+    botones.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    try {
+      await guardarDecision(grupo, v.nombre, decision, nota);
+      mensaje("");
+      pintarConservando();
+    } catch (e) {
+      mensaje(e.message);
+      botones.querySelectorAll("button").forEach((b) => (b.disabled = false));
+    }
+  };
+  defs.forEach(([decision, texto, clase]) => {
+    const b = elemento("button", clase, texto);
+    b.setAttribute("aria-pressed", String(!!d && d.decision === decision));
+    b.onclick = () => {
+      if (decision === "aprobado") return guardar("aprobado", "");
+      // cambios y descartar piden una nota (obligatoria para los cambios)
+      caja.className = "";
+      caja.replaceChildren();
+      const etiqueta = elemento("label", "", decision === "cambios" ? "¿Qué hay que cambiar?" : "¿Por qué lo descartas? (opcional)");
+      const nota = elemento("textarea");
+      nota.value = d && d.decision === decision ? d.nota : "";
+      nota.placeholder = decision === "cambios" ? "Ej.: acorta el final y cambia el gancho" : "Ej.: tema demasiado técnico";
+      const fila = elemento("div", "fila");
+      const cancelar = elemento("button", "plano", "Cancelar");
+      const enviar = elemento("button", clase, decision === "cambios" ? "Enviar cambios" : "Descartar vídeo");
+      cancelar.onclick = () => { caja.className = "oculto"; };
+      enviar.onclick = () => {
+        if (decision === "cambios" && !nota.value.trim()) { nota.focus(); nota.placeholder = "Escribe qué hay que cambiar"; return; }
+        guardar(decision, nota.value.trim());
+      };
+      fila.append(cancelar, enviar);
+      caja.append(etiqueta, nota, fila);
+      caja.style.marginTop = "12px";
+      nota.focus();
+    };
+    botones.append(b);
+  });
+  t.append(botones, caja);
+  if (d) {
+    const deshacer = elemento("button", "plano pequeno", "Deshacer mi decisión");
+    deshacer.onclick = () => guardar(null, "");
+    t.append(deshacer);
+  }
+  return t;
+}
+function pintarConservando() {
+  const y = window.scrollY;
+  pintar();
+  window.scrollTo(0, y);
+}
+
+// ---------------------------------------------------------------- entrada
+function mostrar(seccion) {
+  $("acceso").classList.toggle("oculto", seccion !== "acceso");
+  $("panel").classList.toggle("oculto", seccion !== "panel");
+}
+async function entrar() {
+  mostrar("panel");
+  try {
+    await cargarTodo();
+  } catch (e) {
+    if (e.estado === 401 || /No encuentro ese repositorio/.test(e.message)) {
+      mostrar("acceso");
+      $("error-acceso").textContent = e.message;
+      $("error-acceso").classList.remove("oculto");
+    } else {
+      $("lista").replaceChildren();
+      mensaje(e.message || "No hay conexión con GitHub. Inténtalo de nuevo.");
+    }
+  }
+}
+function iniciar() {
+  // enlace de configuración: …/#repo=usuario/repositorio (lo que va tras # no sale del móvil)
+  const m = /repo=([\w.-]+\/[\w.-]+)/.exec(location.hash);
+  if (m && !repo) repo = m[1];
+  $("repo").value = repo;
+  $("form-acceso").onsubmit = (ev) => {
+    ev.preventDefault();
+    repo = $("repo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "");
+    llave = $("llave").value.trim();
+    guardado.poner("panel.repo", repo);
+    guardado.poner("panel.llave", llave);
+    $("error-acceso").classList.add("oculto");
+    entrar();
+  };
+  $("recargar").onclick = entrar;
+  $("salir").onclick = () => {
+    guardado.quitar("panel.llave");
+    llave = "";
+    $("llave").value = "";
+    mostrar("acceso");
+  };
+  if (repo && llave) entrar(); else mostrar("acceso");
+}
+iniciar();
+</script>
+</body>
+</html>
